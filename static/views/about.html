@@ -46,11 +46,12 @@
             <div class="window-body">
                 <img src="/images/headshot.jpg" , alt="Headshot of Tadj" />
 
-                <button id="download-resume-button">
-                    <img src="/icons/notepad.png" alt="download" />
-                    <a href="/assets/resume.pdf" download="resume.pdf">
-                        Resume
-                    </a>
+                <button
+                    id="download-resume-button"
+                    onclick="event.stopPropagation(); window.environment.newWindow(window.windowType, window.resumeWindowConfig)"
+                >
+                    <img src="/icons/notepad.png" alt="Resume" />
+                    <span>Resume</span>
                 </button>
             </div>
         </div>

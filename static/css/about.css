@@ -102,10 +102,9 @@
     width: 100%;
 }
 
-#download-resume-button a {
+#download-resume-button span {
     font-size: 1.25rem !important;
     font-weight: 500;
-    text-decoration: none;
     color: var(--slate);
     width: 100%;
     padding-top: 3px;

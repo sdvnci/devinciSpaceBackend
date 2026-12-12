@@ -135,6 +135,7 @@ async def catch_all() -> Response | str:
             f'<template data-window-url="/about">{_inline_css(await render_template("about.html"), "about.css")}</template>'
             f'<template data-window-url="/welcome">{_inline_css(await render_template("welcome.html"), "welcome.css")}</template>'
             f'<template data-window-url="/contact">{_inline_css(await render_template("contact.html"), "contact.css")}</template>'
+            f'<template data-window-url="/resume">{_inline_css(await render_template("resume.html"), "resume.css")}</template>'
         )
         INDEX_HTML = shell.replace("</body>", templates + "</body>", 1)
     return Response(INDEX_HTML, mimetype="text/html")
@@ -178,6 +179,12 @@ async def welcome() -> Response | str:
 @PageRouter.route("/contact", methods=["GET"])
 async def contact() -> Response | str:
     return await render_template("contact.html")
+
+
+@no_type_check
+@PageRouter.route("/resume", methods=["GET"])
+async def resume() -> Response | str:
+    return await render_template("resume.html")
 
 
 @no_type_check
