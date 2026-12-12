@@ -5,6 +5,9 @@ from pathlib import Path
 from threading import Lock, Thread
 from time import sleep, time
 from typing import cast
+from urllib.parse import quote
+
+import httpx
 
 from asyncPyGithub import (
     GitHubPortal,
@@ -27,6 +30,7 @@ CACHE_DIR: Path = BASE_DIR / "cache"
 makedirs(CACHE_DIR, exist_ok=True)
 REPO_JSON: Path = CACHE_DIR / "repositories.json"
 REPO_CACHE: RepoSlice | None = None
+THUMBNAIL_CACHE: dict[str, tuple[bytes, str]] = {}
 LOGGER.setLevel(INFO)
 
 TOKEN: str | None = None
@@ -40,6 +44,54 @@ try:
     assert TOKEN is not None, "GITHUB_TOKEN must be set in environment variables."
 except (AssertionError, AttributeError, OSError) as err:
     LOGGER.error(f"Error during global configuration:::{err}")
+
+
+async def fetch_thumbnail(name: str) -> tuple[bytes, str] | None:
+    """Fetch a repo thumbnail into RAM, once."""
+    cached = THUMBNAIL_CACHE.get(name)
+    if cached is not None:
+        return cached
+
+    source: str | None = None
+    cache = REPO_CACHE
+    if cache:
+        for repo in cache.get("repos", []):
+            if repo.get("name") == name:
+                source = repo.get("thumbnail_source") or None
+                break
+
+    if not source:
+        return None
+
+    try:
+        async with httpx.AsyncClient(follow_redirects=True, timeout=10.0) as client:
+            response = await client.get(source)
+        if response.status_code != 200:
+            LOGGER.error(f"Thumbnail fetch failed for {name}: {response.status_code}")
+            return None
+        content_type = (
+            response.headers.get("content-type", "image/png").split(";")[0].strip()
+            or "image/png"
+        )
+        THUMBNAIL_CACHE[name] = (response.content, content_type)
+        return THUMBNAIL_CACHE[name]
+    except Exception as err:
+        LOGGER.error(f"Thumbnail fetch failed for {name}: {err}")
+        return None
+
+
+async def prefetch_thumbnails() -> None:
+    """Warm the RAM thumbnail cache from the current repo cache."""
+    cache = REPO_CACHE
+    if not cache:
+        return
+    names = [
+        repo["name"]
+        for repo in cache.get("repos", [])
+        if repo.get("thumbnail_source")
+    ]
+    if names:
+        await gather(*(fetch_thumbnail(name) for name in names))
 
 
 async def refresh_cache() -> RepoSlice | None:
@@ -103,24 +155,39 @@ async def refresh_cache() -> RepoSlice | None:
             for stat, thumbnail in thumbnailresults
         ]
 
+        repo_gists = []
+        for i, repo in enumerate(repos):
+            source = (
+                str(thumbnails[i])
+                if thumbnails[i] and str(thumbnails[i]).startswith("http")
+                else ""
+            )
+            repo_gists.append(
+                RepoGist(  # type: ignore
+                    name=repo.name,
+                    html_url=str(repo.html_url),
+                    description=repo.description,
+                    stars=repo.stargazers_count,
+                    topics=repo.topics,
+                    languages=languages[i],
+                    thumbnail_url=(
+                        f"/thumbnails/{quote(repo.name, safe='')}"
+                        if source
+                        else "/images/0.png"
+                    ),
+                    thumbnail_source=source,
+                )
+            )
+
         with CACHE_LOCK:
+            THUMBNAIL_CACHE.clear()
             REPO_CACHE = {
                 "count": len(repos),
                 "updated": int(time()),
-                "repos": [
-                    RepoGist(  # type: ignore
-                        name=repo.name,
-                        html_url=str(repo.html_url),
-                        description=repo.description,
-                        stars=repo.stargazers_count,
-                        topics=repo.topics,
-                        languages=languages[i],
-                        thumbnail_url=str(thumbnails[i]),
-                    )
-                    for i, repo in enumerate(repos)
-                ],
+                "repos": repo_gists,
             }
 
+        await prefetch_thumbnails()
         return REPO_CACHE
 
     except Exception as e:
@@ -160,6 +227,21 @@ def _schedule_background_refresh() -> None:
         raise
 
 
+def _cache_is_current(cache: RepoSlice) -> bool:
+    """A cache is current only if all thumbnails point at our RAM route."""
+    repos = cache.get("repos") or []
+    if not repos:
+        return False
+    for repo in repos:
+        url = str(repo.get("thumbnail_url", ""))
+        if url.startswith("/thumbnails/"):
+            if not repo.get("thumbnail_source"):
+                return False
+        elif not url.startswith("/images/"):
+            return False
+    return True
+
+
 async def fetch_repositories() -> list[RepoGist] | None:
     global REPO_CACHE, CACHE_LOCK
 
@@ -177,12 +259,12 @@ async def fetch_repositories() -> list[RepoGist] | None:
     if repocopy and "updated" in repocopy:
         LOGGER.info("fetch_repositories :: In-memory cache found - validating")
         diff = int(time()) - repocopy["updated"]
-        if diff < 7200:
+        if diff < 7200 and _cache_is_current(repocopy):
             LOGGER.info("fetch_repositories :: Cache is valid, returning cached data.")
             return REPO_CACHE["repos"] if REPO_CACHE else None
 
         LOGGER.info(
-            "fetch_repositories :: Cache is stale, serving stale data and refreshing in background."
+            "fetch_repositories :: Cache is stale or outdated, serving cached data and refreshing in background."
         )
         _schedule_background_refresh()
         return repocopy.get("repos")
@@ -206,6 +288,7 @@ def schedule_refresh() -> None:
     try:
         while True:
             loop.run_until_complete(fetch_repositories())
+            loop.run_until_complete(prefetch_thumbnails())
             sleep(ttl)
     except Exception as e:
         LOGGER.error(f"An error occurred in the scheduler: {e}")

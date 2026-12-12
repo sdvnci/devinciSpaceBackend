@@ -6,6 +6,7 @@ from .base import (
     REPO_JSON,
     TOKEN,
     fetch_repositories,
+    fetch_thumbnail,
     read_json,
     schedule_refresh,
     write_json,
@@ -25,4 +26,5 @@ __all__ = (
     "read_json",
     "schedule_refresh",
     "fetch_repositories",
+    "fetch_thumbnail",
 )

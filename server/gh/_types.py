@@ -310,6 +310,8 @@ class RepoGist(TypedDict, total=False):
     topics: list[str]
     languages: list[str]
     thumbnail: str | None
+    thumbnail_url: str
+    thumbnail_source: str
 
 
 class RepoSlice(TypedDict):

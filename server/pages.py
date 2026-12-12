@@ -15,7 +15,7 @@ from quart import (
 from werkzeug.wrappers import Response as ResponseWrapper
 
 from ._types import Track
-from .gh import fetch_repositories, schedule_refresh
+from .gh import fetch_repositories, fetch_thumbnail, schedule_refresh
 from .utils import ICONS, STATIC, VIEWS
 
 TRACKS: Final[list[Track]] = [
@@ -171,6 +171,20 @@ async def sitemap() -> Response:
 @PageRouter.route("/robots.txt", methods=["GET"])
 async def robots() -> Response:
     return await send_from_directory(STATIC, "robots.txt", mimetype="text/plain")
+
+
+@no_type_check
+@PageRouter.route("/thumbnails/<path:name>", methods=["GET"])
+async def thumbnail(name: str) -> Response:
+    result = await fetch_thumbnail(name)
+    if result is None:
+        return redirect("/images/0.png")
+    data, mimetype = result
+    return Response(
+        data,
+        mimetype=mimetype,
+        headers={"Cache-Control": "public, max-age=86400"},
+    )
 
 
 @no_type_check
