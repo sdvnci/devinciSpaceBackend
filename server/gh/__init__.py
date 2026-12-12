@@ -5,6 +5,7 @@ from .base import (
     REPO_CACHE,
     REPO_JSON,
     TOKEN,
+    cache_stamp,
     fetch_repositories,
     fetch_thumbnail,
     read_json,
@@ -25,6 +26,7 @@ __all__ = (
     "write_json",
     "read_json",
     "schedule_refresh",
+    "cache_stamp",
     "fetch_repositories",
     "fetch_thumbnail",
 )

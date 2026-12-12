@@ -260,6 +260,12 @@ def _cache_is_current(cache: RepoSlice) -> bool:
     return True
 
 
+def cache_stamp() -> int | None:
+    """Timestamp identifying the current in-memory repo cache version."""
+    cache = REPO_CACHE
+    return int(cache["updated"]) if cache else None
+
+
 async def fetch_repositories() -> list[RepoGist] | None:
     global REPO_CACHE, CACHE_LOCK
 

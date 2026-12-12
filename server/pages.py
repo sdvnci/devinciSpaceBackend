@@ -1,4 +1,7 @@
+import base64
+from asyncio import gather
 from functools import lru_cache  # type: ignore
+from pathlib import Path
 from re import search as re_search
 from threading import Thread
 from typing import Final, no_type_check
@@ -15,8 +18,14 @@ from quart import (
 from werkzeug.wrappers import Response as ResponseWrapper
 
 from ._types import Track
-from .gh import fetch_repositories, fetch_thumbnail, schedule_refresh
-from .utils import ICONS, STATIC, VIEWS
+from .gh import (
+    RepoGist,
+    cache_stamp,
+    fetch_repositories,
+    fetch_thumbnail,
+    schedule_refresh,
+)
+from .utils import CSS, ICONS, STATIC, VIEWS
 
 TRACKS: Final[list[Track]] = [
     Track(
@@ -50,6 +59,13 @@ PageRouter = Blueprint(
 )
 # Start the thread to fetch repositories.
 Thread(target=schedule_refresh, daemon=True).start()
+
+# Fully rendered pages live here between requests. Thumbnails and the GitHub
+# cache are already in RAM, so rendering them once removes all per-request
+# template + base64 work and makes each window a single response.
+PROJECTS_HTML: str | None = None
+PROJECTS_STAMP: int | None = None
+INDEX_HTML: str | None = None
 
 
 @no_type_check
@@ -112,7 +128,16 @@ async def catch_all() -> Response | str:
             "mobile.html", tracks=TRACKS, projects=await fetch_repositories()
         )
 
-    return await send_from_directory(STATIC, "index.html")
+    global INDEX_HTML
+    if INDEX_HTML is None:
+        shell = Path(STATIC, "index.html").read_text(encoding="utf-8")
+        templates = (
+            f'<template data-window-url="/about">{_inline_css(await render_template("about.html"), "about.css")}</template>'
+            f'<template data-window-url="/welcome">{_inline_css(await render_template("welcome.html"), "welcome.css")}</template>'
+            f'<template data-window-url="/contact">{_inline_css(await render_template("contact.html"), "contact.css")}</template>'
+        )
+        INDEX_HTML = shell.replace("</body>", templates + "</body>", 1)
+    return Response(INDEX_HTML, mimetype="text/html")
 
 
 @no_type_check
@@ -188,9 +213,49 @@ async def thumbnail(name: str) -> Response:
 
 
 @no_type_check
+def _inline_css(html: str, name: str) -> str:
+    """Replace a window's stylesheet link with its CSS, so rendering is instant."""
+    css = (CSS / name).read_text(encoding="utf-8")
+    return html.replace(
+        f'<link rel="stylesheet" href="/css/{name}" />',
+        f"<style>{css}</style>",
+    )
+
+
+@no_type_check
+async def _inline_thumbnails(projects: list[RepoGist]) -> list[RepoGist]:
+    """Embed cached thumbnails as data URIs so opening Projects is one round trip."""
+
+    async def inline(project: RepoGist) -> RepoGist:
+        name = project.get("name")
+        if not name or not project.get("thumbnail_source"):
+            return project
+        thumbnail = await fetch_thumbnail(name)
+        if thumbnail is None:
+            return project
+        data, mimetype = thumbnail
+        payload = base64.b64encode(data).decode("ascii")
+        return {**project, "thumbnail_url": f"data:{mimetype};base64,{payload}"}
+
+    return await gather(*(inline(project) for project in projects))
+
+
+@no_type_check
 @PageRouter.route("/projects", methods=["GET"])
 async def projects() -> Response | str:
-    return await render_template("projects.jinja", projects=await fetch_repositories())
+    global PROJECTS_HTML, PROJECTS_STAMP
+
+    repos = await fetch_repositories() or []
+    stamp = cache_stamp()
+    if PROJECTS_HTML is not None and stamp == PROJECTS_STAMP:
+        return Response(PROJECTS_HTML, mimetype="text/html")
+
+    PROJECTS_HTML = _inline_css(
+        await render_template("projects.jinja", projects=await _inline_thumbnails(repos)),
+        "projects.css",
+    )
+    PROJECTS_STAMP = stamp
+    return PROJECTS_HTML
 
 
 @no_type_check

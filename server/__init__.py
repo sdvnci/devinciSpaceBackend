@@ -9,6 +9,17 @@ from .gh import (
 from .db import Manager, Post, Comment, PostService, CommentService, TagManager
 from quart import Quart, request  # type: ignore
 from typing import Callable
+import mimetypes
+
+# python:3.12-slim has no /etc/mime.types, so teach mimetypes the types we
+# serve directly (send_from_directory otherwise falls back to octet-stream).
+for _type, _ext in (
+    ("image/webp", ".webp"),
+    ("font/woff2", ".woff2"),
+    ("font/woff", ".woff"),
+    ("application/wasm", ".wasm"),
+):
+    mimetypes.add_type(_type, _ext)
 
 
 def create_app() -> Quart:
