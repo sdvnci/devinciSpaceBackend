@@ -7,23 +7,37 @@ from .gh import (
     fetch_repositories,
 )
 from .db import Manager, Post, Comment, PostService, CommentService, TagManager
-from flask import Flask  # type: ignore
+from quart import Quart, request  # type: ignore
 from typing import Callable
 
 
-def create_app() -> Flask:
+def create_app() -> Quart:
     """
-    Create a Flask app with the routes registered.
+    Create a Quart app with the routes registered.
     Inject builtins like `enumerate` into the Jinja context.
     """
     from .pages import PageRouter
     from .assets import AssetRouter
 
     
-    app = Flask(__name__)
+    app = Quart(__name__)
     app.register_blueprint(PageRouter)
     app.register_blueprint(AssetRouter)
 
+    @app.after_request
+    async def add_cache_headers(response):
+        path = request.path
+        if path.startswith("/assets/index-"):
+            response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+        elif path.startswith(("/css/", "/js/", "/icons/", "/images/", "/fonts/", "/audio/")):
+            response.headers["Cache-Control"] = "public, max-age=86400"
+        elif path == "/favicon.ico":
+            response.headers["Cache-Control"] = "public, max-age=86400"
+        elif path.startswith("/assets/"):
+            response.headers["Cache-Control"] = "public, max-age=300"
+        elif path in {"/", "/projects", "/welcome", "/about", "/contact", "/secrets", "/mobile", "/doom"}:
+            response.headers["Cache-Control"] = "public, max-age=60"
+        return response
 
     @app.context_processor
     def inject_builtins() -> dict[str, Callable]:

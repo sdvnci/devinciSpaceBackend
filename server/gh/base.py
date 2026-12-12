@@ -1,8 +1,8 @@
-from asyncio import Lock, gather, new_event_loop, set_event_loop
+from asyncio import gather, new_event_loop, set_event_loop
 from logging import INFO
 from os import environ, makedirs
 from pathlib import Path
-from threading import Thread
+from threading import Lock, Thread
 from time import sleep, time
 from typing import cast
 
@@ -21,12 +21,15 @@ from dotenv import load_dotenv  # type: ignore
 from ._types import RepoGist, RepoSlice
 
 CACHE_LOCK: Lock = Lock()
+REFRESH_LOCK: Lock = Lock()
 BASE_DIR: Path = Path(__file__).parent.resolve()
 CACHE_DIR: Path = BASE_DIR / "cache"
 makedirs(CACHE_DIR, exist_ok=True)
 REPO_JSON: Path = CACHE_DIR / "repositories.json"
 REPO_CACHE: RepoSlice | None = None
 LOGGER.setLevel(INFO)
+
+TOKEN: str | None = None
 
 try:
     assert load_dotenv(verbose=True), (
@@ -100,7 +103,7 @@ async def refresh_cache() -> RepoSlice | None:
             for stat, thumbnail in thumbnailresults
         ]
 
-        async with CACHE_LOCK:
+        with CACHE_LOCK:
             REPO_CACHE = {
                 "count": len(repos),
                 "updated": int(time()),
@@ -124,12 +127,45 @@ async def refresh_cache() -> RepoSlice | None:
         LOGGER.error(f"An error occurred: {e}")
 
 
+def _refresh_and_write() -> None:
+    """Refresh GitHub data in a background thread."""
+
+    async def _refresh() -> None:
+        await refresh_cache()
+        with CACHE_LOCK:
+            snapshot = REPO_CACHE
+        if snapshot:
+            write_json(REPO_JSON, snapshot)
+            LOGGER.info("Background refresh wrote cache to disk.")
+
+    loop = new_event_loop()
+    set_event_loop(loop)
+    try:
+        loop.run_until_complete(_refresh())
+    except Exception as err:
+        LOGGER.error(f"Background refresh failed: {err}")
+    finally:
+        loop.close()
+        REFRESH_LOCK.release()
+
+
+def _schedule_background_refresh() -> None:
+    """Start a refresh unless one is already running."""
+    if not REFRESH_LOCK.acquire(blocking=False):
+        return
+    try:
+        Thread(target=_refresh_and_write, daemon=True).start()
+    except Exception:
+        REFRESH_LOCK.release()
+        raise
+
+
 async def fetch_repositories() -> list[RepoGist] | None:
     global REPO_CACHE, CACHE_LOCK
 
     repocopy: RepoSlice | None = None
 
-    async with CACHE_LOCK:
+    with CACHE_LOCK:
         if not REPO_CACHE:
             LOGGER.info(
                 "fetch_repositories :: No in-memory cache, fetching cache on disk."
@@ -144,6 +180,12 @@ async def fetch_repositories() -> list[RepoGist] | None:
         if diff < 7200:
             LOGGER.info("fetch_repositories :: Cache is valid, returning cached data.")
             return REPO_CACHE["repos"] if REPO_CACHE else None
+
+        LOGGER.info(
+            "fetch_repositories :: Cache is stale, serving stale data and refreshing in background."
+        )
+        _schedule_background_refresh()
+        return repocopy.get("repos")
 
     LOGGER.info("fetch_repositories :: Cache is invalid, refreshing cache.")
     _ = await refresh_cache()

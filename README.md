@@ -10,7 +10,7 @@ The site is modeled after a Windows 98 desktop, complete with a start menu, task
 The frontend component of the site is a custom window manager bundled using Vite. That's available [here](https://github.com/sudoDeVinci/devinci.cloud-frontend).
 
 
-## Flask Server
+## Quart Server
 
-A minimal Flask app using SQLite.
+A minimal Quart app using SQLite.
 There is also support for async integration with Github for updates and interactions with relevant repos. To make the most of the lackluster server hardware on which this is all hosted.
