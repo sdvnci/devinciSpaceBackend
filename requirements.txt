@@ -9,6 +9,7 @@ Quart==0.20.0
 hypercorn==0.17.3
 uvloop==0.21.0
 httpx==0.29.0
+Pillow==11.1.0
 idna==3.10
 iniconfig==2.0.0
 itsdangerous==2.2.0

@@ -1,4 +1,5 @@
 from asyncio import gather, new_event_loop, set_event_loop
+from io import BytesIO
 from logging import INFO
 from os import environ, makedirs
 from pathlib import Path
@@ -8,6 +9,7 @@ from typing import cast
 from urllib.parse import quote
 
 import httpx
+from PIL import Image
 
 from asyncPyGithub import (
     GitHubPortal,
@@ -46,6 +48,17 @@ except (AssertionError, AttributeError, OSError) as err:
     LOGGER.error(f"Error during global configuration:::{err}")
 
 
+def _optimize_thumbnail(data: bytes) -> tuple[bytes, str]:
+    """Downscale screenshots to card size and encode as WebP."""
+    with Image.open(BytesIO(data)) as image:
+        image.thumbnail((480, 320))
+        if image.mode not in ("RGB", "RGBA"):
+            image = image.convert("RGBA")
+        output = BytesIO()
+        image.save(output, format="WEBP", quality=80, method=4)
+        return output.getvalue(), "image/webp"
+
+
 async def fetch_thumbnail(name: str) -> tuple[bytes, str] | None:
     """Fetch a repo thumbnail into RAM, once."""
     cached = THUMBNAIL_CACHE.get(name)
@@ -73,7 +86,12 @@ async def fetch_thumbnail(name: str) -> tuple[bytes, str] | None:
             response.headers.get("content-type", "image/png").split(";")[0].strip()
             or "image/png"
         )
-        THUMBNAIL_CACHE[name] = (response.content, content_type)
+        data = response.content
+        try:
+            data, content_type = _optimize_thumbnail(data)
+        except Exception as err:
+            LOGGER.error(f"Thumbnail optimization failed for {name}: {err}")
+        THUMBNAIL_CACHE[name] = (data, content_type)
         return THUMBNAIL_CACHE[name]
     except Exception as err:
         LOGGER.error(f"Thumbnail fetch failed for {name}: {err}")
