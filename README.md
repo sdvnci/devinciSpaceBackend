@@ -1,4 +1,4 @@
-![Type Check](https://github.com/sudoDeVinci/devinci.cloud/actions/workflows/typecheck.yml/badge.svg?branch=main)
+![Type Check](https://github.com/sdvnci/devinci.cloud/actions/workflows/typecheck.yml/badge.svg?branch=main)
 
 # Devinci.Space
 ![Current Visual](./static/images/screenshot.png)
@@ -7,7 +7,7 @@ This is the server and database and API components of my personal portfolio webs
 
 The site is modeled after a Windows 98 desktop, complete with a start menu, taskbar, and desktop icons. Styling for the windows components is done using the [98.css](https://jdan.github.io/98.css/) package for consistency. 
 
-The frontend component of the site is a custom window manager bundled using Vite. That's available [here](https://github.com/sudoDeVinci/devinci.cloud-frontend).
+The frontend component of the site is a custom window manager bundled using Vite. That's available [here](https://github.com/sdvnci/devinci.cloud-frontend).
 
 
 ## Quart Server
